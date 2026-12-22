@@ -1,0 +1,130 @@
+.chat {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  width: min(720px, 100% - 2rem);
+  height: min(780px, 100vh - 2rem);
+  margin: 1rem auto;
+  background: #fbf8f2;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  box-shadow: 0 1px 0 #fff inset, 0 18px 40px -22px rgba(60, 40, 10, 0.45);
+  overflow: hidden;
+}
+
+.chat-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  padding: 1.1rem 1.4rem 0.9rem;
+  border-bottom: 2px solid var(--ink);
+}
+
+.chat-header h1 {
+  margin: 0;
+  font-size: 1.7rem;
+  letter-spacing: -0.01em;
+}
+
+.chat-header p {
+  margin: 0.1rem 0 0;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.messages {
+  list-style: none;
+  margin: 0;
+  padding: 1.2rem 1.4rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.bubble {
+  max-width: 82%;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 2px 14px 14px 14px;
+  background: var(--agent-bg);
+  white-space: pre-wrap;
+}
+
+.bubble.user {
+  align-self: flex-end;
+  color: var(--accent-ink);
+  background: var(--user-bg);
+  border-color: var(--user-bg);
+  border-radius: 14px 2px 14px 14px;
+}
+
+.bubble.error {
+  color: var(--error);
+  border-color: var(--error);
+}
+
+.bubble.pending {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.composer {
+  display: flex;
+  gap: 0.6rem;
+  padding: 0.9rem 1.4rem 1.2rem;
+  border-top: 1px solid var(--line);
+}
+
+.composer input {
+  flex: 1;
+  padding: 0.7rem 0.9rem;
+  font: inherit;
+  color: inherit;
+  background: #fff;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+}
+
+button {
+  padding: 0.7rem 1.2rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: transform 120ms ease, background 120ms ease;
+}
+
+button:hover:not(:disabled) {
+  background: #8f3217;
+  transform: translateY(-1px);
+}
+
+button.ghost {
+  color: var(--ink);
+  background: transparent;
+  border-color: var(--ink);
+}
+
+button.ghost:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--accent-ink);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
+}

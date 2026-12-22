@@ -1,0 +1,80 @@
+name: CI
+
+# Run on every pull request, and on every push to main.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Least privilege: jobs can only read the repo unless they ask for more.
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke-test:
+    name: Build and smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build
+        run: dotnet build src/Api --configuration Release
+
+      - name: Start the API in the background
+        run: |
+          dotnet run --project src/Api --configuration Release --no-build --urls http://localhost:5080 > api.log 2>&1 &
+
+      - name: Wait until /health answers (max 30 seconds)
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:5080/health > /dev/null; then
+              echo "API is up after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "API did not start. Log:"
+          cat api.log
+          exit 1
+
+      - name: Run smoke test
+        run: bash scripts/smoke-test.sh
+
+  gitleaks:
+    name: Gitleaks (secrets)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0 # full history, so old commits are scanned too
+      - uses: gitleaks/gitleaks-action@v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  semgrep:
+    name: Semgrep (insecure code patterns)
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Semgrep scan
+        run: semgrep scan --config p/default --error
+
+  codeql:
+    name: CodeQL (data-flow analysis)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # needed to upload results
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: csharp
+          build-mode: none
+      - uses: github/codeql-action/analyze@v4

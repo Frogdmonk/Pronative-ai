@@ -1,5 +1,10 @@
 using Api.Agents;
+using Api;
 using Api.Services;
+using System.Text;
+using OpenTelemetry.Exporter;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -8,6 +13,33 @@ builder.Services.AddSingleton<SupportTools>();
 builder.Services.AddSingleton<PolicySearch>();
 // Program.cs only knows the IChatAgent interface. Swap MockAgent for the Foundry agent later.
 builder.Services.AddSingleton<IChatAgent, MockAgent>();
+
+// Telemetry: listen to our own spans plus the automatic ASP.NET Core request spans.
+// Spans print to the console only when TRACE_CONSOLE=true (they contain prompts).
+var traceToConsole = builder.Configuration.GetValue<bool>("TRACE_CONSOLE");
+builder.Services.AddOpenTelemetry()
+    .ConfigureResource(r => r.AddService("support-agent-api"))
+    .WithTracing(tracing =>
+    {
+        tracing.AddSource(Telemetry.SourceName).AddAspNetCoreInstrumentation();
+        if (traceToConsole) tracing.AddConsoleExporter();
+
+        // Langfuse takes OTLP over HTTP. Keys come from the environment (.env), never from code.
+        var langfusePublicKey = builder.Configuration["LANGFUSE_PUBLIC_KEY"];
+        var langfuseSecretKey = builder.Configuration["LANGFUSE_SECRET_KEY"];
+        if (!string.IsNullOrWhiteSpace(langfusePublicKey) && !string.IsNullOrWhiteSpace(langfuseSecretKey))
+        {
+            var host = (builder.Configuration["LANGFUSE_HOST"] ?? "https://cloud.langfuse.com").TrimEnd('/');
+            var basicAuth = Convert.ToBase64String(
+                Encoding.UTF8.GetBytes($"{langfusePublicKey}:{langfuseSecretKey}"));
+            tracing.AddOtlpExporter(options =>
+            {
+                options.Endpoint = new Uri($"{host}/api/public/otel/v1/traces");
+                options.Protocol = OtlpExportProtocol.HttpProtobuf;
+                options.Headers = $"Authorization=Basic {basicAuth},x-langfuse-ingestion-version=4";
+            });
+        }
+    });
 
 var app = builder.Build();
 

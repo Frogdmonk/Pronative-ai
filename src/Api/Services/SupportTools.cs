@@ -1,6 +1,8 @@
 namespace Api.Services;
 
-public class SupportTools
+// The two tools the agent can call. The model (or the mock) only ASKS for a tool;
+// this class is the code that actually runs it.
+public class SupportTools(PolicySearch policySearch)
 {
     private static readonly Dictionary<string, string> Orders = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -18,4 +20,6 @@ public class SupportTools
 
         return $"No order found with ID {orderId}";
     }
+
+    public string SearchPolicy(string question) => policySearch.Search(question);
 }

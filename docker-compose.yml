@@ -1,0 +1,16 @@
+services:
+  api:
+    build: ./src/Api
+    # Published on the host only so scripts/smoke-test.sh can reach it:
+    #   BASE_URL=http://localhost:5090 bash scripts/smoke-test.sh
+    ports:
+      - "5090:8080"
+    restart: unless-stopped
+
+  web:
+    build: ./web
+    ports:
+      - "3000:80" # open http://localhost:3000
+    depends_on:
+      - api
+    restart: unless-stopped

@@ -34,6 +34,22 @@ check "warranty policy found"        "Warranty:"      -G --data-urlencode "q=Wha
 # Regression check for the first bug: "cancel" must match the cancellation policy.
 check "cancel finds cancellation policy" "Cancellation:" -G --data-urlencode "q=Can I cancel an order?" "$BASE_URL/policy"
 
+# --- /chat checks: the path the React UI uses (POST with a JSON body) ---
+# A fresh session id per run, so earlier runs cannot affect the memory check.
+session="smoke-$$-$RANDOM"
+
+check "chat: order status"           "Order ORD-1002 is Processing" \
+  -X POST -H "Content-Type: application/json" \
+  -d "{\"message\":\"Where is ORD-1002?\",\"sessionId\":\"$session\"}" "$BASE_URL/chat"
+check "chat: follow-up remembers the order" "Order ORD-1002 is Processing" \
+  -X POST -H "Content-Type: application/json" \
+  -d "{\"message\":\"Has my order moved?\",\"sessionId\":\"$session\"}" "$BASE_URL/chat"
+check "chat: cancel finds cancellation policy" "Cancellation:" \
+  -X POST -H "Content-Type: application/json" \
+  -d "{\"message\":\"Can I cancel an order?\",\"sessionId\":\"$session\"}" "$BASE_URL/chat"
+check "chat: empty message is rejected" "message is required" \
+  -X POST -H "Content-Type: application/json" -d '{"message":""}' "$BASE_URL/chat"
+
 echo
 if [[ "$failures" -eq 0 ]]; then
   echo "All checks passed."

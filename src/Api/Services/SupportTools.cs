@@ -6,7 +6,7 @@ namespace Api.Services;
 
 // The tools the agent can call. The model (or the mock) only ASKS for a tool;
 // this class is the code that actually runs it, and it checks every input itself.
-public partial class SupportTools(PolicySearch policySearch)
+public partial class SupportTools(IPolicySearch policySearch)
 {
     // Must match the Returns policy text in PolicySearch.cs.
     private const int ReturnWindowDays = 30;

@@ -7,9 +7,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Azure.AI.OpenAI" Version="2.1.0" />
     <PackageReference Include="Azure.AI.Projects" Version="3.1.0" />
     <PackageReference Include="Azure.Identity" Version="1.21.0" />
     <PackageReference Include="Azure.Monitor.OpenTelemetry.Exporter" Version="1.10.0" />
+    <PackageReference Include="Azure.Search.Documents" Version="12.1.0" />
     <PackageReference Include="Microsoft.Agents.AI.Foundry" Version="1.29.0-preview.261207.1" />
     <PackageReference Include="Microsoft.Azure.Cosmos" Version="3.65.0" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />

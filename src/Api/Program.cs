@@ -2,8 +2,14 @@ using Api.Agents;
 using Api.Foundry;
 using Api;
 using Api.Services;
+using System.ClientModel;
 using System.Text;
+using Azure;
+using Azure.AI.OpenAI;
+using Azure.Identity;
 using Azure.Monitor.OpenTelemetry.Exporter;
+using Azure.Search.Documents;
+using Azure.Search.Documents.Indexes;
 using OpenTelemetry.Exporter;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -13,6 +19,33 @@ var builder = WebApplication.CreateBuilder(args);
 // Register SupportTools once; ASP.NET hands the same instance to every request.
 builder.Services.AddSingleton<SupportTools>();
 builder.Services.AddSingleton<PolicySearch>();
+
+// Policy search (the retrieval step of RAG). With both Azure endpoints set, the SearchPolicy tool
+// uses Azure AI Search (hybrid: keywords + meaning). Otherwise it keeps the local keyword search.
+// No keys: both services accept your `az login` locally and the managed identity in Azure.
+var searchEndpoint = builder.Configuration["AZURE_SEARCH_ENDPOINT"];
+var openAiEndpoint = builder.Configuration["AZURE_OPENAI_ENDPOINT"];
+var embeddingDeployment = builder.Configuration["EMBEDDING_DEPLOYMENT"] ?? "text-embedding-3-small";
+var useAzureSearch = !string.IsNullOrWhiteSpace(searchEndpoint) && !string.IsNullOrWhiteSpace(openAiEndpoint);
+if (useAzureSearch)
+{
+    // Fail at startup on a typo instead of silently falling back later.
+    var searchUri = RequireHttpsUri("AZURE_SEARCH_ENDPOINT", searchEndpoint!);
+    var openAiUri = RequireHttpsUri("AZURE_OPENAI_ENDPOINT", openAiEndpoint!);
+    var credential = new DefaultAzureCredential();
+
+    builder.Services.AddSingleton(new SearchClient(searchUri, AzureSearchPolicy.IndexName, credential));
+    builder.Services.AddSingleton(new SearchIndexClient(searchUri, credential));
+    builder.Services.AddSingleton(
+        new AzureOpenAIClient(openAiUri, credential).GetEmbeddingClient(embeddingDeployment));
+    builder.Services.AddSingleton<PolicyIndexer>();
+    builder.Services.AddSingleton<AzureSearchPolicy>();
+    builder.Services.AddSingleton<IPolicySearch>(sp => sp.GetRequiredService<AzureSearchPolicy>());
+}
+else
+{
+    builder.Services.AddSingleton<IPolicySearch>(sp => sp.GetRequiredService<PolicySearch>());
+}
 // Program.cs only knows the IChatAgent interface. AGENT_MODE=foundry picks the real model;
 // anything else keeps the rule-based mock, so the app still runs with no Azure at all.
 if (string.Equals(builder.Configuration["AGENT_MODE"], "foundry", StringComparison.OrdinalIgnoreCase))
@@ -65,6 +98,21 @@ builder.Services.AddOpenTelemetry()
 
 var app = builder.Build();
 
+// One-off setup command: build the Azure AI Search index and upload the policies.
+//   dotnet run --project src/Api -- --create-policy-index
+if (args.Contains("--create-policy-index"))
+{
+    var indexer = app.Services.GetService<PolicyIndexer>()
+        ?? throw new InvalidOperationException(
+            "Set AZURE_SEARCH_ENDPOINT and AZURE_OPENAI_ENDPOINT first (see .env.example).");
+    Console.WriteLine($"Uploaded {indexer.Run()} policies to index '{AzureSearchPolicy.IndexName}'.");
+    return;
+}
+
+// Say which search is live, so a missing setting is visible instead of silently ignored.
+app.Logger.LogInformation("Policy search: {Mode}",
+    useAzureSearch ? "Azure AI Search (hybrid)" : "local keyword search");
+
 app.MapGet("/", () => "Hahaha");
 app.MapGet("/health", () => "ok");
 
@@ -73,8 +121,45 @@ app.MapGet("/orders/{id}", (string id, SupportTools tools) =>
     new { orderId = id, status = tools.GetOrderStatus(id) });
 
 // GET /policy?q=how do I return an item -> { "query": "...", "answer": "Returns: ..." }
-app.MapGet("/policy", (string q, PolicySearch policy) =>
+app.MapGet("/policy", (string q, IPolicySearch policy) =>
     new { query = q, answer = policy.Search(q) });
+
+// GET /policy/compare?q=can I get my money back -> the same question through every search mode,
+// to see where keyword search fails and vector/hybrid search succeeds. Needs Azure AI Search.
+app.MapGet("/policy/compare", (string q, PolicySearch keyword, AzureSearchPolicy? azure, ILogger<AzureSearchPolicy> log) =>
+{
+    const int MaxQueryLength = 200;
+    const int CompareTop = 3;
+
+    if (string.IsNullOrWhiteSpace(q) || q.Length > MaxQueryLength)
+    {
+        return Results.BadRequest(new { error = $"q is required (max {MaxQueryLength} characters)" });
+    }
+
+    if (azure is null)
+    {
+        return Results.Problem(
+            "Azure AI Search is not configured (set AZURE_SEARCH_ENDPOINT and AZURE_OPENAI_ENDPOINT).",
+            statusCode: 503);
+    }
+
+    try
+    {
+        return Results.Ok(new
+        {
+            query = q,
+            localKeyword = keyword.Search(q),
+            azureKeyword = azure.Query(q, SearchMode.Keyword, CompareTop),
+            vector = azure.Query(q, SearchMode.Vector, CompareTop),
+            hybrid = azure.Query(q, SearchMode.Hybrid, CompareTop),
+        });
+    }
+    catch (Exception ex) when (ex is RequestFailedException or ClientResultException or AuthenticationFailedException)
+    {
+        log.LogError(ex, "Policy comparison failed for query {Query}", q);
+        return Results.Problem("Azure AI Search is unavailable right now.", statusCode: 503);
+    }
+});
 
 // POST /chat  { "message": "...", "sessionId": "abc" }  ->  { "sessionId": "abc", "reply": "..." }
 app.MapPost("/chat", async (ChatRequest request, IChatAgent agent, IConversationStore store, ILogger<IConversationStore> log) =>
@@ -139,5 +224,11 @@ app.MapGet("/chat/{sessionId}/history", async (string sessionId, IConversationSt
 });
 
 app.Run();
+
+static Uri RequireHttpsUri(string settingName, string value) =>
+    Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+        ? uri
+        : throw new InvalidOperationException(
+            $"{settingName} must be a full https:// URL, for example https://name.search.windows.net.");
 
 record ChatRequest(string Message, string? SessionId = null);

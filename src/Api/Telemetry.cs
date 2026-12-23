@@ -25,7 +25,19 @@ public static class Telemetry
         span?.SetTag(ToolName, toolName);
         span?.SetTag(InputValue, input);
 
-        var result = tool(input);
+        string result;
+        try
+        {
+            result = tool(input);
+        }
+        catch (Exception ex)
+        {
+            // The full detail goes to the log and the trace; the model and customer get a safe message.
+            logger.LogError(ex, "Tool {Tool} failed for input {Input}", toolName, input);
+            span?.SetStatus(ActivityStatusCode.Error, ex.GetType().Name);
+            result = $"The {toolName} tool is unavailable right now. Tell the customer you could not " +
+                     "complete that step, and offer to create a support ticket.";
+        }
 
         span?.SetTag(OutputValue, result);
         logger.LogInformation("TOOL CALL {Tool}({Input}) -> {Result}", toolName, input, result);

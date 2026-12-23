@@ -3,6 +3,7 @@ using Api.Foundry;
 using Api;
 using Api.Services;
 using System.Text;
+using Azure.Monitor.OpenTelemetry.Exporter;
 using OpenTelemetry.Exporter;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -36,6 +37,14 @@ builder.Services.AddOpenTelemetry()
     {
         tracing.AddSource(Telemetry.SourceName).AddAspNetCoreInstrumentation();
         if (traceToConsole) tracing.AddConsoleExporter();
+
+        // Azure Monitor (Application Insights): the same spans, for app health (HTTP 500s, latency).
+        // The connection string contains an ingestion key, so it comes from the environment only.
+        var appInsightsConnectionString = builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"];
+        if (!string.IsNullOrWhiteSpace(appInsightsConnectionString))
+        {
+            tracing.AddAzureMonitorTraceExporter(options => options.ConnectionString = appInsightsConnectionString);
+        }
 
         // Langfuse takes OTLP over HTTP. Keys come from the environment (.env), never from code.
         var langfusePublicKey = builder.Configuration["LANGFUSE_PUBLIC_KEY"];

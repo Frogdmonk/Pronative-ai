@@ -33,6 +33,9 @@ check "returns policy found"         "Returns:"       -G --data-urlencode "q=How
 check "warranty policy found"        "Warranty:"      -G --data-urlencode "q=What is the warranty?" "$BASE_URL/policy"
 # Regression check for the first bug: "cancel" must match the cancellation policy.
 check "cancel finds cancellation policy" "Cancellation:" -G --data-urlencode "q=Can I cancel an order?" "$BASE_URL/policy"
+# Regression: /policy/compare once broke EVERY endpoint when Azure Search was not configured
+# (CI runs without Azure). An empty q is rejected the same way with or without Azure.
+check "policy compare endpoint loads" "q is required" -G --data-urlencode "q=" "$BASE_URL/policy/compare"
 
 # --- /chat checks: the path the React UI uses (POST with a JSON body) ---
 # A fresh session id per run, so earlier runs cannot affect the memory check.

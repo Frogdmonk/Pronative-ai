@@ -10,6 +10,7 @@ using Azure.Identity;
 using Azure.Monitor.OpenTelemetry.Exporter;
 using Azure.Search.Documents;
 using Azure.Search.Documents.Indexes;
+using Microsoft.AspNetCore.Mvc;
 using OpenTelemetry.Exporter;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -126,7 +127,9 @@ app.MapGet("/policy", (string q, IPolicySearch policy) =>
 
 // GET /policy/compare?q=can I get my money back -> the same question through every search mode,
 // to see where keyword search fails and vector/hybrid search succeeds. Needs Azure AI Search.
-app.MapGet("/policy/compare", (string q, PolicySearch keyword, AzureSearchPolicy? azure, ILogger<AzureSearchPolicy> log) =>
+// [FromServices] is required: without it, ASP.NET sees an unregistered class (Azure not configured),
+// guesses it is the request body, and fails EVERY endpoint on a GET.
+app.MapGet("/policy/compare", (string q, PolicySearch keyword, [FromServices] AzureSearchPolicy? azure, ILogger<AzureSearchPolicy> log) =>
 {
     const int MaxQueryLength = 200;
     const int CompareTop = 3;

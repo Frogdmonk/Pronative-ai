@@ -61,20 +61,8 @@ public partial class MockAgent(SupportTools tools, ILogger<MockAgent> logger) : 
             : $"Order {orderId} is {status}.";
     }
 
-    // One place that runs a tool, logs it and records it as a span.
-    private string RunTool(string toolName, string input, Func<string, string> tool)
-    {
-        using var span = Telemetry.Source.StartActivity($"tool.{toolName}");
-        span?.SetTag(Telemetry.SpanKind, "TOOL");
-        span?.SetTag(Telemetry.ToolName, toolName);
-        span?.SetTag(Telemetry.InputValue, input);
-
-        var result = tool(input);
-
-        span?.SetTag(Telemetry.OutputValue, result);
-        logger.LogInformation("TOOL CALL {Tool}({Input}) -> {Result}", toolName, input, result);
-        return result;
-    }
+    private string RunTool(string toolName, string input, Func<string, string> tool) =>
+        Telemetry.RunTool(logger, toolName, input, tool);
 
     private static bool AsksAboutOrder(string message) =>
         OrderPhrases.Any(p => message.Contains(p, StringComparison.OrdinalIgnoreCase));

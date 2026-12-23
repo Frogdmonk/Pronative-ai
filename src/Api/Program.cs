@@ -1,4 +1,5 @@
 using Api.Agents;
+using Api.Foundry;
 using Api;
 using Api.Services;
 using System.Text;
@@ -11,8 +12,12 @@ var builder = WebApplication.CreateBuilder(args);
 // Register SupportTools once; ASP.NET hands the same instance to every request.
 builder.Services.AddSingleton<SupportTools>();
 builder.Services.AddSingleton<PolicySearch>();
-// Program.cs only knows the IChatAgent interface. Swap MockAgent for the Foundry agent later.
-builder.Services.AddSingleton<IChatAgent, MockAgent>();
+// Program.cs only knows the IChatAgent interface. AGENT_MODE=foundry picks the real model;
+// anything else keeps the rule-based mock, so the app still runs with no Azure at all.
+if (string.Equals(builder.Configuration["AGENT_MODE"], "foundry", StringComparison.OrdinalIgnoreCase))
+    builder.Services.AddSingleton<IChatAgent, FoundryAgent>();
+else
+    builder.Services.AddSingleton<IChatAgent, MockAgent>();
 
 // Telemetry: listen to our own spans plus the automatic ASP.NET Core request spans.
 // Spans print to the console only when TRACE_CONSOLE=true (they contain prompts).

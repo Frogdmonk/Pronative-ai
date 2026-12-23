@@ -62,14 +62,28 @@ app.MapGet("/policy", (string q, PolicySearch policy) =>
 // POST /chat  { "message": "...", "sessionId": "abc" }  ->  { "sessionId": "abc", "reply": "..." }
 app.MapPost("/chat", async (ChatRequest request, IChatAgent agent) =>
 {
+    // Validate at the boundary: never pass unbounded client input on to the agent.
+    const int MaxMessageLength = 1000;
+    const int MaxSessionIdLength = 64;
+
     if (string.IsNullOrWhiteSpace(request.Message))
     {
         return Results.BadRequest(new { error = "message is required" });
     }
 
+    if (request.Message.Length > MaxMessageLength)
+    {
+        return Results.BadRequest(new { error = $"message is too long (max {MaxMessageLength} characters)" });
+    }
+
     var sessionId = string.IsNullOrWhiteSpace(request.SessionId)
         ? Guid.NewGuid().ToString("N")
         : request.SessionId;
+
+    if (sessionId.Length > MaxSessionIdLength)
+    {
+        return Results.BadRequest(new { error = $"sessionId is too long (max {MaxSessionIdLength} characters)" });
+    }
 
     var reply = await agent.ReplyAsync(sessionId, request.Message);
     return Results.Ok(new { sessionId, reply });

@@ -1,24 +1,106 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
+using System.Text.RegularExpressions;
+
 namespace Api.Services;
 
-// The two tools the agent can call. The model (or the mock) only ASKS for a tool;
-// this class is the code that actually runs it.
-public class SupportTools(PolicySearch policySearch)
+// The tools the agent can call. The model (or the mock) only ASKS for a tool;
+// this class is the code that actually runs it, and it checks every input itself.
+public partial class SupportTools(PolicySearch policySearch)
 {
-    private static readonly Dictionary<string, string> Orders = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["ORD-1001"] = "Shipped",
-        ["ORD-1002"] = "Processing",
-        ["ORD-1003"] = "Delivered",
-    };
+    // Must match the Returns policy text in PolicySearch.cs.
+    private const int ReturnWindowDays = 30;
+    private const int MaxTicketSummaryLength = 500;
 
-    public string GetOrderStatus(string orderId)
+    // DeliveredDaysAgo / EtaDays are relative, so the demo data never goes stale.
+    private sealed record Order(
+        string Id, string Status, string Items, decimal TotalInr,
+        string? Tracking, int? DeliveredDaysAgo, int? EtaDays);
+
+    private static readonly Dictionary<string, Order> Orders = new[]
     {
-        if (Orders.TryGetValue(orderId, out var status))
+        new Order("ORD-1001", "Shipped",    "Wireless headphones x1",  3499m, "TRK-77421", null, 3),
+        new Order("ORD-1002", "Processing", "USB-C charging cable x2",  798m, null,        null, 5),
+        new Order("ORD-1003", "Delivered",  "Phone case x1",            599m, "TRK-66310", 10,   null),
+        new Order("ORD-1004", "Delivered",  "Bluetooth speaker x1",    2599m, "TRK-55102", 45,   null),
+    }.ToDictionary(o => o.Id, StringComparer.OrdinalIgnoreCase);
+
+    // Support tickets live in memory only: nobody reads them yet (a limit to raise).
+    private readonly ConcurrentDictionary<string, string> tickets = new();
+    private int lastTicketNumber = 1000;
+
+    [GeneratedRegex(@"^ORD-\d{1,9}$", RegexOptions.IgnoreCase)]
+    private static partial Regex OrderIdPattern();
+
+    private static DateOnly Today() => DateOnly.FromDateTime(DateTime.UtcNow);
+
+    // One place that validates an order ID and finds the order.
+    private static bool TryFindOrder(string? orderId, [NotNullWhen(true)] out Order? order, out string error)
+    {
+        order = null;
+        var id = orderId?.Trim() ?? "";
+        if (!OrderIdPattern().IsMatch(id))
         {
-            return status;
+            error = "Invalid order ID. Order IDs look like ORD-1001.";
+            return false;
         }
 
-        return $"No order found with ID {orderId}";
+        if (!Orders.TryGetValue(id, out order))
+        {
+            error = $"No order found with ID {id}";
+            return false;
+        }
+
+        error = "";
+        return true;
+    }
+
+    public string GetOrderStatus(string orderId) =>
+        TryFindOrder(orderId, out var order, out var error) ? order.Status : error;
+
+    public string GetOrderDetails(string orderId)
+    {
+        if (!TryFindOrder(orderId, out var order, out var error)) return error;
+
+        var parts = new List<string>
+        {
+            $"Items: {order.Items}",
+            $"Total: INR {order.TotalInr:0.00}",
+            $"Status: {order.Status}",
+        };
+        if (order.Tracking is not null) parts.Add($"Tracking number: {order.Tracking}");
+        if (order.EtaDays is int eta) parts.Add($"Estimated delivery: {Today().AddDays(eta):yyyy-MM-dd}");
+        if (order.DeliveredDaysAgo is int ago) parts.Add($"Delivered on: {Today().AddDays(-ago):yyyy-MM-dd}");
+
+        return $"Order {order.Id}: {string.Join("; ", parts)}.";
+    }
+
+    public string CheckReturnEligibility(string orderId)
+    {
+        if (!TryFindOrder(orderId, out var order, out var error)) return error;
+
+        if (order.DeliveredDaysAgo is not int daysAgo)
+        {
+            return $"Order {order.Id} is {order.Status} and has not been delivered, so it cannot be returned yet.";
+        }
+
+        var daysLeft = ReturnWindowDays - daysAgo;
+        return daysLeft >= 0
+            ? $"Eligible: order {order.Id} was delivered {daysAgo} days ago and the {ReturnWindowDays}-day " +
+              $"return window has {daysLeft} days left. Items must be unused and in original packaging."
+            : $"Not eligible: order {order.Id} was delivered {daysAgo} days ago, outside the " +
+              $"{ReturnWindowDays}-day return window.";
+    }
+
+    public string CreateSupportTicket(string summary)
+    {
+        var text = summary?.Trim() ?? "";
+        if (text.Length == 0) return "A short description of the problem is needed to create a ticket.";
+        if (text.Length > MaxTicketSummaryLength) text = text[..MaxTicketSummaryLength];
+
+        var ticketId = $"TKT-{Interlocked.Increment(ref lastTicketNumber)}";
+        tickets[ticketId] = text;
+        return $"Ticket {ticketId} has been recorded for the support team.";
     }
 
     public string SearchPolicy(string question) => policySearch.Search(question);

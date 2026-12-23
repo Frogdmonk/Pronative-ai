@@ -49,6 +49,9 @@ check "chat: cancel finds cancellation policy" "Cancellation:" \
   -d "{\"message\":\"Can I cancel an order?\",\"sessionId\":\"$session\"}" "$BASE_URL/chat"
 check "chat: empty message is rejected" "message is required" \
   -X POST -H "Content-Type: application/json" -d '{"message":""}' "$BASE_URL/chat"
+long_message="$(printf 'a%.0s' $(seq 1 1001))"
+check "chat: too-long message is rejected" "message is too long" \
+  -X POST -H "Content-Type: application/json" -d "{\"message\":\"$long_message\"}" "$BASE_URL/chat"
 
 echo
 if [[ "$failures" -eq 0 ]]; then

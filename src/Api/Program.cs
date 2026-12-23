@@ -19,6 +19,14 @@ if (string.Equals(builder.Configuration["AGENT_MODE"], "foundry", StringComparis
 else
     builder.Services.AddSingleton<IChatAgent, MockAgent>();
 
+// Chat history: Cosmos DB when COSMOS_ENDPOINT is set (signs in with az login / managed identity),
+// otherwise an in-memory list so the app still runs with no Azure at all.
+var cosmosEndpoint = builder.Configuration["COSMOS_ENDPOINT"];
+if (string.IsNullOrWhiteSpace(cosmosEndpoint))
+    builder.Services.AddSingleton<IConversationStore, InMemoryConversationStore>();
+else
+    builder.Services.AddSingleton<IConversationStore>(_ => new CosmosConversationStore(cosmosEndpoint));
+
 // Telemetry: listen to our own spans plus the automatic ASP.NET Core request spans.
 // Spans print to the console only when TRACE_CONSOLE=true (they contain prompts).
 var traceToConsole = builder.Configuration.GetValue<bool>("TRACE_CONSOLE");
@@ -60,7 +68,7 @@ app.MapGet("/policy", (string q, PolicySearch policy) =>
     new { query = q, answer = policy.Search(q) });
 
 // POST /chat  { "message": "...", "sessionId": "abc" }  ->  { "sessionId": "abc", "reply": "..." }
-app.MapPost("/chat", async (ChatRequest request, IChatAgent agent) =>
+app.MapPost("/chat", async (ChatRequest request, IChatAgent agent, IConversationStore store, ILogger<IConversationStore> log) =>
 {
     // Validate at the boundary: never pass unbounded client input on to the agent.
     const int MaxMessageLength = 1000;
@@ -86,7 +94,39 @@ app.MapPost("/chat", async (ChatRequest request, IChatAgent agent) =>
     }
 
     var reply = await agent.ReplyAsync(sessionId, request.Message);
+
+    // History is a bonus: if the database is down the customer still gets their answer.
+    try
+    {
+        await store.AppendAsync(sessionId, "user", request.Message);
+        await store.AppendAsync(sessionId, "assistant", reply);
+    }
+    catch (Exception ex)
+    {
+        log.LogError(ex, "Could not save chat history for session {SessionId}", sessionId);
+    }
+
     return Results.Ok(new { sessionId, reply });
+});
+
+// GET /chat/abc/history -> { "sessionId": "abc", "messages": [ { role, text, createdAt }, ... ] }
+app.MapGet("/chat/{sessionId}/history", async (string sessionId, IConversationStore store, ILogger<IConversationStore> log) =>
+{
+    if (sessionId.Length > 64)
+    {
+        return Results.BadRequest(new { error = "sessionId is too long (max 64 characters)" });
+    }
+
+    try
+    {
+        var messages = await store.GetAsync(sessionId);
+        return Results.Ok(new { sessionId, messages = messages.Select(m => new { m.Role, m.Text, m.CreatedAt }) });
+    }
+    catch (Exception ex)
+    {
+        log.LogError(ex, "Could not load chat history for session {SessionId}", sessionId);
+        return Results.Problem("History is unavailable right now.", statusCode: 503);
+    }
 });
 
 app.Run();

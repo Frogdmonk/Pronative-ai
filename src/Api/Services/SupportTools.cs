@@ -17,13 +17,20 @@ public partial class SupportTools(PolicySearch policySearch)
         string Id, string Status, string Items, decimal TotalInr,
         string? Tracking, int? DeliveredDaysAgo, int? EtaDays);
 
-    private static readonly Dictionary<string, Order> Orders = new[]
-    {
+    private static readonly Order[] SeedOrders =
+    [
         new Order("ORD-1001", "Shipped",    "Wireless headphones x1",  3499m, "TRK-77421", null, 3),
         new Order("ORD-1002", "Processing", "USB-C charging cable x2",  798m, null,        null, 5),
         new Order("ORD-1003", "Delivered",  "Phone case x1",            599m, "TRK-66310", 10,   null),
         new Order("ORD-1004", "Delivered",  "Bluetooth speaker x1",    2599m, "TRK-55102", 45,   null),
-    }.ToDictionary(o => o.Id, StringComparer.OrdinalIgnoreCase);
+        // A spare Processing order for cancel tests, so the demo order ORD-1002 stays untouched.
+        new Order("ORD-1005", "Processing", "Notebook set x3",          450m, null,        null, 6),
+    ];
+
+    // Instance state: a restart resets every order. Order records are immutable, so
+    // cancelling stores a modified COPY (using `with`) rather than editing the original.
+    private readonly ConcurrentDictionary<string, Order> orders =
+        new(SeedOrders.ToDictionary(o => o.Id), StringComparer.OrdinalIgnoreCase);
 
     // Support tickets live in memory only: nobody reads them yet (a limit to raise).
     private readonly ConcurrentDictionary<string, string> tickets = new();
@@ -35,7 +42,7 @@ public partial class SupportTools(PolicySearch policySearch)
     private static DateOnly Today() => DateOnly.FromDateTime(DateTime.UtcNow);
 
     // One place that validates an order ID and finds the order.
-    private static bool TryFindOrder(string? orderId, [NotNullWhen(true)] out Order? order, out string error)
+    private bool TryFindOrder(string? orderId, [NotNullWhen(true)] out Order? order, out string error)
     {
         order = null;
         var id = orderId?.Trim() ?? "";
@@ -45,7 +52,7 @@ public partial class SupportTools(PolicySearch policySearch)
             return false;
         }
 
-        if (!Orders.TryGetValue(id, out order))
+        if (!orders.TryGetValue(id, out order))
         {
             error = $"No order found with ID {id}";
             return false;
@@ -101,6 +108,31 @@ public partial class SupportTools(PolicySearch policySearch)
         var ticketId = $"TKT-{Interlocked.Increment(ref lastTicketNumber)}";
         tickets[ticketId] = text;
         return $"Ticket {ticketId} has been recorded for the support team.";
+    }
+
+    // The only tool that CHANGES state, so it checks everything itself.
+    public string CancelOrder(string orderId, bool customerConfirmed)
+    {
+        if (!TryFindOrder(orderId, out var order, out var error)) return error;
+
+        if (order.Status != "Processing")
+        {
+            return $"Order {order.Id} is {order.Status} and cannot be cancelled. " +
+                   "Orders can only be cancelled before they ship; after delivery it can be returned instead.";
+        }
+
+        if (!customerConfirmed)
+        {
+            return $"Confirmation needed. Ask the customer to confirm that they want to cancel order " +
+                   $"{order.Id} ({order.Items}). Only after they clearly say yes, call CancelOrder again " +
+                   "with customerConfirmed set to true.";
+        }
+
+        // Atomic swap: succeeds only if nobody changed the order since we read it.
+        var cancelled = order with { Status = "Cancelled" };
+        return orders.TryUpdate(order.Id, cancelled, order)
+            ? $"Order {order.Id} has been cancelled."
+            : $"Order {order.Id} was just updated by another request. Its status is now {orders[order.Id].Status}.";
     }
 
     public string SearchPolicy(string question) => policySearch.Search(question);

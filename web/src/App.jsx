@@ -80,9 +80,14 @@ function App() {
           <h1>Support desk</h1>
           <p>Orders and policies</p>
         </div>
-        <button type="button" className="ghost" onClick={handleNewChat}>
-          New chat
-        </button>
+        <nav className="header-actions">
+          <a className="button-link" href="/upload">
+            Policy documents
+          </a>
+          <button type="button" className="ghost" onClick={handleNewChat}>
+            New chat
+          </button>
+        </nav>
       </header>
 
       <ol className="messages" aria-live="polite">

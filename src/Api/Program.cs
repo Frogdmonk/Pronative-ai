@@ -114,6 +114,11 @@ if (args.Contains("--create-policy-index"))
 app.Logger.LogInformation("Policy search: {Mode}",
     useAzureSearch ? "Azure AI Search (hybrid)" : "local keyword search");
 
+// The /upload page: off unless ENABLE_DOCUMENT_UPLOAD=true (see DocumentEndpoints.cs for why).
+var documentUploadEnabled = app.Configuration.GetValue<bool>("ENABLE_DOCUMENT_UPLOAD");
+app.Logger.LogInformation("Document upload: {State}", documentUploadEnabled ? "on" : "off");
+app.MapDocumentEndpoints(documentUploadEnabled);
+
 app.MapGet("/", () => "Hahaha");
 app.MapGet("/health", () => "ok");
 

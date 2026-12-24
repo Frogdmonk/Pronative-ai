@@ -36,6 +36,8 @@ check "cancel finds cancellation policy" "Cancellation:" -G --data-urlencode "q=
 # Regression: /policy/compare once broke EVERY endpoint when Azure Search was not configured
 # (CI runs without Azure). An empty q is rejected the same way with or without Azure.
 check "policy compare endpoint loads" "q is required" -G --data-urlencode "q=" "$BASE_URL/policy/compare"
+# Document upload must stay off unless ENABLE_DOCUMENT_UPLOAD=true (CI never sets it).
+check "document upload is off by default" "turned off" -X POST "$BASE_URL/documents"
 
 # --- /chat checks: the path the React UI uses (POST with a JSON body) ---
 # A fresh session id per run, so earlier runs cannot affect the memory check.

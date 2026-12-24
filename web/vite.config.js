@@ -9,6 +9,7 @@ export default defineConfig({
     // C# API, so the browser never needs to know the API's address (and no CORS setup).
     proxy: {
       '/chat': 'http://localhost:5080',
+      '/documents': 'http://localhost:5080',
     },
   },
 })

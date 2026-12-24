@@ -118,6 +118,26 @@ button:disabled {
   cursor: not-allowed;
 }
 
+.header-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+/* A link that looks like the ghost button ("Policy documents", "Back to chat"). */
+.button-link {
+  padding: 0.7rem 1.2rem;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+}
+
+.button-link:hover {
+  color: var(--accent-ink);
+  background: var(--ink);
+}
+
 :focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;

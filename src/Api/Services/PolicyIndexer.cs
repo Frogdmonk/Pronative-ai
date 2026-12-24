@@ -69,4 +69,55 @@ public sealed class PolicyIndexer(
         searchClient.MergeOrUploadDocuments(documents);
         return documents.Count;
     }
+
+    // Uploaded documents (POST /documents). Each chunk becomes its own search document with its
+    // own embedding, in the same index as the built-in policies, so SearchPolicy finds them too.
+    public async Task UploadDocumentAsync(UploadedDocument document, CancellationToken ct)
+    {
+        // Embed first: if the embedding call fails, the old copy is still in the index.
+        var inputs = document.Chunks.Select(chunk => $"{document.Title}. {chunk}").ToList();
+        var result = await embeddings.GenerateEmbeddingsAsync(inputs, cancellationToken: ct);
+        var vectors = result.Value.Select(e => e.ToFloats().ToArray()).ToList();
+
+        var chunkDocuments = document.Chunks
+            .Select((chunk, i) => new PolicyDocument(
+                DocumentUpload.ChunkId(document.Slug, i), document.Title, chunk, []))
+            .ToList();
+        var indexDocuments = BuildDocuments(chunkDocuments, vectors);
+
+        // Same title uploaded again = replace: remove every old chunk (a shorter new version would
+        // otherwise leave old chunks behind), then upload the new ones.
+        await DeleteDocumentAsync(document.Slug, ct);
+        await searchClient.MergeOrUploadDocumentsAsync(indexDocuments, cancellationToken: ct);
+    }
+
+    public async Task DeleteDocumentAsync(string slug, CancellationToken ct)
+    {
+        // Deleting an id that does not exist is not an error in Azure AI Search.
+        await searchClient.DeleteDocumentsAsync("id", DocumentUpload.AllChunkIds(slug), cancellationToken: ct);
+    }
+
+    // Lists uploaded documents (not the built-in policies) with their chunk counts.
+    public async Task<IReadOnlyList<UploadedDocumentInfo>> ListDocumentsAsync(CancellationToken ct)
+    {
+        const int MaxIndexDocuments = 1000; // one page; this small index holds far fewer
+        var options = new SearchOptions { Size = MaxIndexDocuments, Select = { "id", "title" } };
+        var response = await searchClient.SearchAsync<PolicyIndexDocument>("*", options, ct);
+
+        var chunks = new List<(string Slug, string Title)>();
+        await foreach (var hit in response.Value.GetResultsAsync().WithCancellation(ct))
+        {
+            var slug = DocumentUpload.SlugFromChunkId(hit.Document.Id);
+            if (slug is not null) chunks.Add((slug, hit.Document.Title));
+        }
+
+        return chunks
+            .GroupBy(c => c.Slug)
+            .Select(g => new UploadedDocumentInfo(g.Key, g.First().Title, g.Count()))
+            .OrderBy(d => d.Title, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
 }
+
+// What GET /documents and POST /documents return for each uploaded document.
+public sealed record UploadedDocumentInfo(string Id, string Title, int Chunks);

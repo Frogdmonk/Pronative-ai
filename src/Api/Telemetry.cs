@@ -24,6 +24,8 @@ public static class Telemetry
     // It does not read openinference.span.kind, so LangfuseTypeProcessor copies it over.
     public const string LangfuseType = "langfuse.observation.type";
     public const string LangfuseUsage = "langfuse.observation.usage_details";
+    public const string LangfuseInput = "langfuse.observation.input";
+    public const string LangfuseOutput = "langfuse.observation.output";
     public const string LangfuseMetadataPrefix = "langfuse.observation.metadata.";
 
     // OpenInference span kind -> Langfuse observation type. Null = leave it as a plain span.

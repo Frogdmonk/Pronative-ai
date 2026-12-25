@@ -27,6 +27,7 @@ public sealed class LangfuseTypeProcessor : BaseProcessor<Activity>
         }
 
         if (data.GetTagItem(OutputMessages) is string messages) DescribeModelOutput(data, messages);
+        if (data.GetTagItem(Telemetry.SpanKind) as string == "AGENT") CopyToHttpRequest(data);
 
         if (data.GetTagItem(Telemetry.LangfuseType) is not null) return; // set explicitly: keep it
 
@@ -73,6 +74,17 @@ public sealed class LangfuseTypeProcessor : BaseProcessor<Activity>
             .ToArray<JsonNode?>();
         if (calls.Length > 0)
             data.SetTag(Telemetry.LangfuseOutput, new JsonObject { ["tool_calls"] = new JsonArray(calls) }.ToJsonString());
+    }
+
+    // ASP.NET Core's "POST /chat" span never records request or response bodies, and Langfuse takes
+    // a trace's input/output from its top span. Copy the question and reply up from the agent span
+    // (the request span is still running when the agent span ends), so the trace list shows them.
+    private static void CopyToHttpRequest(Activity agent)
+    {
+        if (agent.Parent is not { Kind: ActivityKind.Server } request) return;
+
+        if (agent.GetTagItem(Telemetry.InputValue) is string question) request.SetTag(Telemetry.LangfuseInput, question);
+        if (agent.GetTagItem(Telemetry.OutputValue) is string reply) request.SetTag(Telemetry.LangfuseOutput, reply);
     }
 
     // gen_ai.output.messages is [{ "role": ..., "parts": [ { "type": ... }, ... ] }, ...].

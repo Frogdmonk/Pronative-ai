@@ -72,10 +72,21 @@ public sealed class FoundryAgent : IChatAgent
         // and a managed identity when deployed.
         var client = new AIProjectClient(new Uri(endpoint), new DefaultAzureCredential());
 
+        // Telemetry for every call to the model: one span per round trip, with the model name and
+        // token usage (gen_ai.usage.*). Langfuse shows these as "generation" observations.
+        // Message text and tool arguments are only recorded with TRACE_SENSITIVE_DATA=true:
+        // they can contain personal data, so it is off unless you turn it on (local use only).
+        var recordContent = config.GetValue<bool>("TRACE_SENSITIVE_DATA");
+
         agent = client.AsAIAgent(
             model: model,
             name: "SupportAgent",
             instructions: Instructions,
+            clientFactory: chatClient => chatClient.AsBuilder()
+                .UseOpenTelemetry(
+                    sourceName: Telemetry.ModelSourceName,
+                    configure: otel => otel.EnableSensitiveData = recordContent)
+                .Build(),
             tools:
             [
                 AIFunctionFactory.Create(

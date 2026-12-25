@@ -125,6 +125,28 @@ public sealed class LangfuseTypeProcessorTests : IDisposable
         Assert.Equal("Covered for 12 months.", loop.GetTagItem(Telemetry.LangfuseOutput));
     }
 
+    [Fact]
+    public void OnEnd_CopiesTheAgentsQuestionAndReplyOntoTheHttpRequestSpan()
+    {
+        using var request = source.StartActivity("POST /chat", ActivityKind.Server)!;
+
+        EndSpan("agent.reply", (Telemetry.SpanKind, "AGENT"),
+            (Telemetry.InputValue, "Where is ORD-1001?"), (Telemetry.OutputValue, "It has shipped."));
+
+        Assert.Equal("Where is ORD-1001?", request.GetTagItem(Telemetry.LangfuseInput));
+        Assert.Equal("It has shipped.", request.GetTagItem(Telemetry.LangfuseOutput));
+    }
+
+    [Fact]
+    public void OnEnd_DoesNotCopyTheAgentsTextOntoAParentThatIsNotAnHttpRequest()
+    {
+        using var parent = source.StartActivity("some.step")!;
+
+        EndSpan("agent.reply", (Telemetry.SpanKind, "AGENT"), (Telemetry.InputValue, "Hi"));
+
+        Assert.Null(parent.GetTagItem(Telemetry.LangfuseInput));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("SOMETHING_ELSE")]

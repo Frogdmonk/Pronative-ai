@@ -69,7 +69,10 @@ builder.Services.AddOpenTelemetry()
     .ConfigureResource(r => r.AddService("support-agent-api"))
     .WithTracing(tracing =>
     {
-        tracing.AddSource(Telemetry.SourceName).AddAspNetCoreInstrumentation();
+        // Our spans + the model-call spans (tokens) + ASP.NET Core request spans.
+        tracing.AddSource(Telemetry.SourceName, Telemetry.ModelSourceName).AddAspNetCoreInstrumentation();
+        // Before the exporters: processors run in order, so the type is set before export.
+        tracing.AddProcessor(new LangfuseTypeProcessor());
         if (traceToConsole) tracing.AddConsoleExporter();
 
         // Azure Monitor (Application Insights): the same spans, for app health (HTTP 500s, latency).

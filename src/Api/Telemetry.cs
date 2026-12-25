@@ -8,6 +8,10 @@ public static class Telemetry
 {
     public const string SourceName = "SupportAgent";
 
+    // Spans for each call to the model (with token usage) come from Microsoft.Extensions.AI,
+    // under this second source name (see FoundryAgent and Program.cs).
+    public const string ModelSourceName = "SupportAgent.Model";
+
     public static readonly ActivitySource Source = new(SourceName);
 
     // OpenInference attribute names, so AI trace tools (Langfuse) can read the spans.
@@ -15,6 +19,24 @@ public static class Telemetry
     public const string ToolName = "tool.name";
     public const string InputValue = "input.value";
     public const string OutputValue = "output.value";
+
+    // Langfuse reads its own attribute for the observation type (agent, tool, retriever, ...).
+    // It does not read openinference.span.kind, so LangfuseTypeProcessor copies it over.
+    public const string LangfuseType = "langfuse.observation.type";
+    public const string LangfuseUsage = "langfuse.observation.usage_details";
+    public const string LangfuseMetadataPrefix = "langfuse.observation.metadata.";
+
+    // OpenInference span kind -> Langfuse observation type. Null = leave it as a plain span.
+    public static string? LangfuseTypeFor(string? openInferenceKind) => openInferenceKind switch
+    {
+        "AGENT" => "agent",
+        "TOOL" => "tool",
+        "RETRIEVER" => "retriever",
+        "EMBEDDING" => "embedding",
+        "LLM" => "generation",
+        "CHAIN" => "chain",
+        _ => null,
+    };
 
     // Runs one tool inside a TOOL span and logs it. Both agents call tools through here,
     // so the trace looks the same whether a rule or a model chose the tool.

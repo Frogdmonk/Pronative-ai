@@ -77,6 +77,54 @@ public sealed class LangfuseTypeProcessorTests : IDisposable
         Assert.Equal(68, span.GetTagItem(Telemetry.LangfuseMetadataPrefix + "total_output_tokens"));
     }
 
+    private const string OutputMessages = "gen_ai.output.messages";
+
+    [Fact]
+    public void OnEnd_GivesAModelCallThatOnlyAskedForAToolAReadableOutput()
+    {
+        var span = EndSpan("chat gpt-4.1-mini", (OutputMessages,
+            """[{"role":"assistant","parts":[{"type":"tool_call","id":"call_1","name":"SearchPolicy","arguments":{"question":"warranty"}}]}]"""));
+
+        Assert.Equal("""{"tool_calls":[{"name":"SearchPolicy","arguments":{"question":"warranty"}}]}""",
+            span.GetTagItem(Telemetry.LangfuseOutput));
+    }
+
+    [Fact]
+    public void OnEnd_LeavesAModelCallWithATextReplyToLangfusesOwnMapping()
+    {
+        var span = EndSpan("chat gpt-4.1-mini", (OutputMessages,
+            """[{"role":"assistant","parts":[{"type":"text","content":"Covered for 12 months."}]}]"""));
+
+        Assert.Null(span.GetTagItem(Telemetry.LangfuseOutput));
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("""{"role":"assistant"}""")]
+    public void OnEnd_IgnoresOutputMessagesItCannotRead(string messages)
+    {
+        var span = EndSpan("chat gpt-4.1-mini", (OutputMessages, messages));
+
+        Assert.Null(span.GetTagItem(Telemetry.LangfuseOutput));
+    }
+
+    [Fact]
+    public void OnEnd_GivesTheToolLoopTheQuestionAsInputAndTheFinalReplyAsOutput()
+    {
+        using var agent = source.StartActivity("agent.reply")!;
+        agent.SetTag(Telemetry.InputValue, "Is my speaker covered?");
+        var loop = source.StartActivity(LangfuseTypeProcessor.ToolLoopSpanName)!;
+        EndSpan("chat gpt-4.1-mini", (OutputMessages,
+            """[{"role":"assistant","parts":[{"type":"tool_call","id":"c","name":"SearchPolicy","arguments":{}}]}]"""));
+        EndSpan("chat gpt-4.1-mini", (OutputMessages,
+            """[{"role":"assistant","parts":[{"type":"text","content":"Covered for 12 months."}]}]"""));
+        loop.Stop();
+        processor.OnEnd(loop);
+
+        Assert.Equal("Is my speaker covered?", loop.GetTagItem(Telemetry.LangfuseInput));
+        Assert.Equal("Covered for 12 months.", loop.GetTagItem(Telemetry.LangfuseOutput));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("SOMETHING_ELSE")]
